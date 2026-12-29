@@ -1,0 +1,16 @@
+{
+  "name": "@frametell-lab/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "frametell": "./dist/cli.js"
+  },
+  "dependencies": {
+    "@frametell-lab/engine": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json"
+  }
+}

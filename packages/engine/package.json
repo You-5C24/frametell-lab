@@ -1,0 +1,24 @@
+{
+  "name": "@frametell-lab/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./tools/*.js": {
+      "types": "./dist/tools/*.d.ts",
+      "default": "./dist/tools/*.js"
+    }
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "playwright-core": "^1.52.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.runtime.json --noEmit",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.runtime.json --noEmit && esbuild src/runtime/stage.ts --bundle --format=iife --target=es2022 --outfile=dist/runtime/stage.js"
+  }
+}
