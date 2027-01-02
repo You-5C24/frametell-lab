@@ -8,7 +8,10 @@
   "scripts": {
     "typecheck": "pnpm build && pnpm -r typecheck",
     "build": "pnpm -r build",
-    "render:hello": "node apps/cli/dist/cli.js render examples/hello-frame --fps 30"
+    "render:hello": "node apps/cli/dist/cli.js render examples/hello-frame --fps 30 --out hello-frame.mp4",
+    "render:warm": "node apps/cli/dist/cli.js render examples/hello-frame --fps 30 --style warm-story --out warm-story.mp4",
+    "render:dark": "node apps/cli/dist/cli.js render examples/hello-frame --fps 30 --style tech-dark --out tech-dark.mp4",
+    "verify:determinism": "node apps/cli/dist/cli.js verify examples/hello-frame --style warm-story && node apps/cli/dist/cli.js verify examples/hello-frame --style tech-dark"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

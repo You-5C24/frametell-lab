@@ -2,11 +2,9 @@ import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import { chromium, type Browser } from 'playwright-core';
-import { FFMPEG, findChrome } from './bins.js';
-import { linkEngine } from './project.js';
-
-const STAGE = { width: 1920, height: 1080 } as const;
+import { STAGE_SIZE } from '../runtime/camera.js';
+import { FFMPEG } from './bins.js';
+import { openStage } from './stage-host.js';
 
 export interface RenderProgress {
   frame: number;
@@ -16,6 +14,7 @@ export interface RenderProgress {
 export interface RenderOptions {
   fps?: number;
   output?: string;
+  style?: string;
   onProgress?: (p: RenderProgress) => void;
 }
 export interface RenderSummary {
@@ -26,8 +25,13 @@ export interface RenderSummary {
   bytes: number;
 }
 
+export interface SnapOptions {
+  t: number;
+  outFile: string;
+  style?: string;
+}
+
 interface StageWindow {
-  __ready?: Promise<number>;
   ENGINE?: { renderAt: (t: number) => void };
 }
 
@@ -64,12 +68,6 @@ function spawnEncoder(
   return spawn(FFMPEG, args, { stdio: ['pipe', 'inherit', 'inherit'] });
 }
 
-const closeSafely = (browser: Browser) =>
-  Promise.race([
-    browser.close().catch(() => {}),
-    new Promise<void>((r) => setTimeout(r, 3000)),
-  ]);
-
 async function writeFrame(
   ff: ChildProcessByStdio<Writable, null, null>,
   jpeg: Buffer,
@@ -82,53 +80,47 @@ async function writeFrame(
     ]);
 }
 
+/** 截第 `t` 秒的一张 1080p PNG。同一个 `t` 截出来总是一样。 */
+export async function snapFrame(
+  projectDir: string,
+  options: SnapOptions
+): Promise<string> {
+  const stage = await openStage(projectDir, { style: options.style });
+  try {
+    const t = Math.max(0, Math.min(options.t, stage.duration - 0.01));
+    await stage.page.evaluate(
+      (sec: number) => (globalThis as StageWindow).ENGINE?.renderAt(sec),
+      t
+    );
+    const outPath = path.resolve(options.outFile);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    await stage.page.screenshot({ path: outPath, type: 'png' });
+    return outPath;
+  } finally {
+    await stage.close();
+  }
+}
+
 /** 把引擎链接进 `projectDir`，再把 index.html 渲染成 1080p 的 H.264 MP4。 */
 export async function renderProject(
   projectDir: string,
   options: RenderOptions = {}
 ): Promise<RenderSummary> {
   const absDir = path.resolve(projectDir);
-  const entryHtml = path.join(absDir, 'index.html');
-  if (!fs.existsSync(entryHtml))
-    throw new Error(`Missing index.html in ${absDir}`);
-
-  linkEngine(absDir);
   const fps = Math.max(1, Number(options.fps) || 30);
   const outDir = path.join(absDir, 'out');
   fs.mkdirSync(outDir, { recursive: true });
   const outFile = path.join(outDir, options.output || 'video.mp4');
 
-  const executablePath = findChrome();
-  const browser = await chromium.launch({
-    ...(executablePath ? { executablePath } : {}),
-    args: [
-      `--window-size=${STAGE.width},${STAGE.height}`,
-      '--disable-gpu-vsync',
-      '--force-color-profile=srgb',
-    ],
-  });
-
+  const stage = await openStage(absDir, { style: options.style });
   try {
-    const page = await browser.newPage({
-      viewport: STAGE,
-      deviceScaleFactor: 1,
-    });
-    page.on('pageerror', (err) => console.error('[pageerror]', err.message));
-    await page.goto(`file://${entryHtml}`, { timeout: 60_000 });
-
-    const duration = Number(
-      await page.evaluate(() => (globalThis as StageWindow).__ready)
-    );
-    if (!Number.isFinite(duration) || duration <= 0)
-      throw new Error(`Invalid scene duration: ${duration}`);
-
-    const cdp = await page.context().newCDPSession(page);
-    const totalFrames = Math.max(1, Math.round(duration * fps));
+    const cdp = await stage.page.context().newCDPSession(stage.page);
+    const totalFrames = Math.max(1, Math.round(stage.duration * fps));
     const clip = {
       x: 0,
       y: 0,
-      width: STAGE.width,
-      height: STAGE.height,
+      width: STAGE_SIZE.width,
+      height: STAGE_SIZE.height,
       scale: 1,
     };
     const ff = spawnEncoder(fps, outFile);
@@ -139,7 +131,7 @@ export async function renderProject(
 
     const startedAt = Date.now();
     for (let frame = 0; frame < totalFrames && ff.exitCode === null; frame++) {
-      await page.evaluate(
+      await stage.page.evaluate(
         (t: number) => (globalThis as StageWindow).ENGINE?.renderAt(t),
         frame / fps
       );
@@ -164,12 +156,12 @@ export async function renderProject(
     if (exitCode !== 0) throw new Error(`ffmpeg exited with code ${exitCode}`);
     return {
       outFile,
-      duration,
+      duration: stage.duration,
       fps,
       totalFrames,
       bytes: fs.statSync(outFile).size,
     };
   } finally {
-    await closeSafely(browser);
+    await stage.close();
   }
 }

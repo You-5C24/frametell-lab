@@ -9,5 +9,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src/runtime/**/*.ts"]
+  "include": ["src/runtime/**/*.ts", "src/shared/**/*.ts", "src/styles/**/*.ts"]
 }
